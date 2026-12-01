@@ -5000,7 +5000,15 @@
         saveAppData();renderGuruDatabaseTable();refreshPengawasBASelectors();showToast('success','Upload selesai',`${added} guru baru, ${updated} data diperbarui.`);
       }catch(err){showToast('error','Upload gagal',err.message||String(err));}};if(/\.csv$/i.test(file.name))reader.readAsText(file,'UTF-8');else reader.readAsArrayBuffer(file);e.target.value='';}
 
-    function getPengawasBAContext(){const date=document.getElementById('pgBADate')?.value||getTodayISO(),sesi=document.getElementById('pgBASesi')?.value||'Sesi 1',room=appData.asesmenRooms.find(r=>r.id===currentSession.asesmenRoomId)||appData.asesmenRooms[0];return {date,sesi,room};}
+    function getPengawasBAContext(){
+      ensureAsesmenDefaults();
+      const date=document.getElementById('pgBADate')?.value||document.getElementById('pgDateInput')?.value||getTodayISO();
+      const sesi=document.getElementById('pgBASesi')?.value||document.getElementById('pgSesiSelect')?.value||'Sesi 1';
+      const selectedRoomId=document.getElementById('pgRoomSelect')?.value||currentSession.asesmenRoomId;
+      const room=appData.asesmenRooms.find(r=>String(r.id)===String(selectedRoomId))||appData.asesmenRooms[0];
+      if(room) currentSession.asesmenRoomId=room.id;
+      return {date,sesi,room};
+    }
     function refreshPengawasBASelectors(){const sel1=document.getElementById('pgBAPengawas1'),sel2=document.getElementById('pgBAPengawas2');if(!sel1||!sel2)return;const active=(appData.guruDatabase||[]).filter(g=>(g.status||'Aktif').toLowerCase()==='aktif').sort((a,b)=>String(a.nama||a.name||'').localeCompare(String(b.nama||b.name||''),'id'));const opts='<option value="">— Pilih nama guru —</option>'+active.map(g=>`<option value="${baEscape(g.id)}">${baEscape(g.nama||g.name||'')}${g.nip?' — '+baEscape(g.nip):''}</option>`).join('');const v1=sel1.value,v2=sel2.value;sel1.innerHTML=opts;sel2.innerHTML=opts;if(active.some(g=>String(g.id)===v1))sel1.value=v1;if(active.some(g=>String(g.id)===v2))sel2.value=v2;}
     function loadPengawasBAForm(){const {date,sesi,room}=getPengawasBAContext();if(!room)return;const cls=document.getElementById('pgBAClass')?.value;const data=appData.asesmenBA?.[date]?.[sesi]?.[room.id]?.[cls]||{};const map={pgBASampul:'sampul',pgBALembarSoal:'lembarSoal',pgBALembarJawaban:'lembarJawaban',pgBABeritaAcara:'beritaAcara',pgBADaftarHadir:'daftarHadir',pgBACatatan:'catatan'};Object.entries(map).forEach(([id,key])=>{const el=document.getElementById(id);if(el)el.value=data[key]||'';});refreshPengawasBASelectors();document.getElementById('pgBAPengawas1').value=data.pengawas1Id||'';document.getElementById('pgBAPengawas2').value=data.pengawas2Id||'';updatePengawasBANipPreview();}
     function updatePengawasBANipPreview(persist=false){
@@ -5024,7 +5032,44 @@
         }
       }
     }
-    function savePengawasBAForm(){const {date,sesi,room}=getPengawasBAContext();const cls=document.getElementById('pgBAClass')?.value;if(!room||!cls){showToast('error','Kelas belum dipilih','Pilih kelas BA terlebih dahulu.');return;}const p1=document.getElementById('pgBAPengawas1').value,p2=document.getElementById('pgBAPengawas2').value;if(!p1||!p2){showToast('error','Nama pengawas wajib dipilih','Pilih Pengawas I dan Pengawas II dari Database Guru.');return;}if(p1===p2){showToast('error','Pengawas harus berbeda','Pilih dua nama guru yang berbeda.');return;}const guru1=appData.guruDatabase.find(g=>String(g.id)===p1),guru2=appData.guruDatabase.find(g=>String(g.id)===p2);const values={sampul:document.getElementById('pgBASampul').value.trim(),lembarSoal:document.getElementById('pgBALembarSoal').value.trim(),lembarJawaban:document.getElementById('pgBALembarJawaban').value.trim(),beritaAcara:document.getElementById('pgBABeritaAcara').value.trim(),daftarHadir:document.getElementById('pgBADaftarHadir').value.trim(),catatan:document.getElementById('pgBACatatan').value.trim(),pengawas1Id:p1,pengawas2Id:p2,pengawas1Nama:guru1?.nama||'',pengawas1Nip:guru1?.nip||'',pengawas2Nama:guru2?.nama||'',pengawas2Nip:guru2?.nip||'',updatedAt:Date.now()};if(!values.sampul||!values.lembarSoal||!values.lembarJawaban||!values.beritaAcara||!values.daftarHadir||!values.catatan){showToast('error','Bagian B dan C belum lengkap','Lengkapi semua isian Bagian B dan C. Jika tidak ada catatan, isi tanda strip (-).');return;}appData.asesmenBA[date]??={};appData.asesmenBA[date][sesi]??={};appData.asesmenBA[date][sesi][room.id]??={};appData.asesmenBA[date][sesi][room.id][cls]=values;saveAppData();renderBeritaAcara('pengawas');showToast('success','Isian Berita Acara tersimpan',`Data BA ${cls} untuk ${room.name} tersimpan.`);}
+    function savePengawasBAForm(){
+      try {
+        ensureAsesmenDefaults();
+        const {date,sesi,room}=getPengawasBAContext();
+        const cls=document.getElementById('pgBAClass')?.value||'';
+        if(!room){showToast('error','Ruang belum tersedia','Pilih ruang asesmen terlebih dahulu.');return;}
+        if(!cls){showToast('error','Kelas belum dipilih','Pilih kelas BA terlebih dahulu.');return;}
+        const p1=document.getElementById('pgBAPengawas1')?.value||'';
+        const p2=document.getElementById('pgBAPengawas2')?.value||'';
+        if(!p1||!p2){showToast('error','Nama pengawas wajib dipilih','Pilih Pengawas I dan Pengawas II dari Database Guru.');return;}
+        if(p1===p2){showToast('error','Pengawas harus berbeda','Pilih dua nama guru yang berbeda.');return;}
+        const guru1=(appData.guruDatabase||[]).find(g=>String(g.id)===String(p1));
+        const guru2=(appData.guruDatabase||[]).find(g=>String(g.id)===String(p2));
+        if(!guru1||!guru2){showToast('error','Data guru tidak ditemukan','Perbarui pilihan Pengawas I dan Pengawas II dari Database Guru.');return;}
+        const getValue=id=>document.getElementById(id)?.value?.trim()||'';
+        const values={
+          sampul:getValue('pgBASampul'), lembarSoal:getValue('pgBALembarSoal'),
+          lembarJawaban:getValue('pgBALembarJawaban'), beritaAcara:getValue('pgBABeritaAcara'),
+          daftarHadir:getValue('pgBADaftarHadir'), catatan:getValue('pgBACatatan'),
+          pengawas1Id:String(p1), pengawas2Id:String(p2),
+          pengawas1Nama:guru1.nama||guru1.name||'', pengawas1Nip:guru1.nip||'',
+          pengawas2Nama:guru2.nama||guru2.name||'', pengawas2Nip:guru2.nip||'', updatedAt:Date.now()
+        };
+        const missing=['sampul','lembarSoal','lembarJawaban','beritaAcara','daftarHadir','catatan'].filter(k=>!values[k]);
+        if(missing.length){showToast('error','Bagian B dan C belum lengkap','Lengkapi semua isian. Jika tidak ada catatan, isi tanda strip (-).');return;}
+        appData.asesmenBA??={};
+        appData.asesmenBA[date]??={};
+        appData.asesmenBA[date][sesi]??={};
+        appData.asesmenBA[date][sesi][room.id]??={};
+        appData.asesmenBA[date][sesi][room.id][cls]=values;
+        saveAppData();
+        showToast('success','Isian Berita Acara tersimpan',`Data BA ${cls} untuk ${room.name} tersimpan pada perangkat ini dan dikirim untuk sinkronisasi.`);
+        try { renderBeritaAcara('pengawas'); } catch(renderErr) { console.error('Penyegaran pratinjau BA:',renderErr); }
+      } catch(err) {
+        console.error('Gagal menyimpan Berita Acara Pengawas:',err);
+        showToast('error','Berita Acara gagal disimpan',err?.message||String(err));
+      }
+    }
 
     function renderBeritaAcara(prefix) {
       ensureAsesmenDefaults();
@@ -5744,6 +5789,7 @@
     window.switchPengawasTab = switchPengawasTab;
     window.renderBeritaAcara = renderBeritaAcara;
     window.printBeritaAcara = printBeritaAcara;
+    window.savePengawasBAForm = savePengawasBAForm;
 
     window.onload = function() {
       loadAppData();
